@@ -1,6 +1,6 @@
 {
   "name": "dsh-account-balance",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Show DeepSeek account balance and the current peak/off-peak tier below Skills Center.",
   "license": "SEE LICENSE IN LICENSE",
   "author": "Kurt-95",

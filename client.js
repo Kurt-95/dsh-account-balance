@@ -253,6 +253,30 @@ window.__ModuleLoader__.load({
       return t('label.unavailable')
     }
 
+    // Color only the words that name a billing tier, leaving the surrounding
+    // copy in the host's primary ink. The English alternatives precede "peak"
+    // so "off-peak" is one green word rather than green "off-" + red "peak".
+    const TIER_WORDS = /(峰|谷|\b(?:Off-peak|off-peak|Peak|peak)\b)/g
+
+    /** Split copy into plain and tone-bearing runs without losing any text. */
+    function splitTierText(text) {
+      return String(text).split(TIER_WORDS).filter(Boolean).map(part => ({
+        text: part,
+        tone: part === '峰' || part === 'Peak' || part === 'peak'
+          ? 'peak'
+          : part === '谷' || part === 'Off-peak' || part === 'off-peak'
+            ? 'offpeak'
+            : null,
+      }))
+    }
+
+    /** Render copy with semantic tone spans; its textContent remains unchanged. */
+    function renderTierText(text, keyPrefix) {
+      return splitTierText(text).map((part, index) => part.tone
+        ? h('span', { key: keyPrefix + '-' + index, className: 'dshab-tier--' + part.tone }, part.text)
+        : part.text)
+    }
+
     function withTimeout(promise, ms) {
       return new Promise((resolve, reject) => {
         const timer = setTimeout(() => reject(new Error('timeout')), ms)
@@ -495,7 +519,14 @@ window.__ModuleLoader__.load({
   font-weight: 500;
 }
 .dshab-dot { width: 6px; height: 6px; flex: none; border-radius: 50%; background: currentColor; }
-.dshab-badge--offpeak .dshab-dot { background: var(--dsw-alias-state-business-primary); }
+.dshab-tier--peak, .dshab-badge--peak {
+  color: var(--dsw-alias-state-error-primary, #ec1313);
+  color: color-mix(in srgb, var(--dsw-alias-state-error-primary, #ec1313) 55%, var(--dsw-alias-label-primary, #0f1115));
+}
+.dshab-tier--offpeak, .dshab-badge--offpeak {
+  color: var(--dsw-alias-state-success-primary, #22c55e);
+  color: color-mix(in srgb, var(--dsw-alias-state-success-primary, #22c55e) 58%, var(--dsw-alias-label-primary, #0f1115));
+}
 .dshab-badge--unknown { color: var(--dsw-alias-label-primary); }
 .dshab-rule { margin: 10px 0 0; color: var(--dsw-alias-label-primary); font-size: 13px; line-height: 20px; }
 .dshab-warning { margin: 8px 0 0; color: var(--dsw-alias-label-primary); font-size: 13px; line-height: 20px; }
@@ -519,16 +550,56 @@ window.__ModuleLoader__.load({
 }
 `
 
+    // The host sidebar accepts only a plain string as its panel label. These
+    // scoped rules color the sixth CJK glyph (峰 or 谷 in 充值余额（…）…) without
+    // replacing React-owned text nodes or changing the accessible label.
+    const SIDEBAR_TIER_CSS = `
+button[aria-label^="充值余额（峰）"]:has([data-dsh-panel-entry="${PANEL_ID}"]) > span:nth-child(2):not([id]),
+button[aria-label^="充值余额（谷）"]:has([data-dsh-panel-entry="${PANEL_ID}"]) > span:nth-child(2):not([id]) {
+  background-image: linear-gradient(90deg, var(--dsw-alias-label-primary) 0, var(--dsw-alias-label-primary) 5em, var(--dshab-sidebar-tone) 5em, var(--dshab-sidebar-tone) 6em, var(--dsw-alias-label-primary) 6em, var(--dsw-alias-label-primary) 100%);
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+  -webkit-text-fill-color: transparent;
+}
+button[aria-label^="充值余额（峰）"]:has([data-dsh-panel-entry="${PANEL_ID}"]) > span:nth-child(2):not([id]) {
+  --dshab-sidebar-tone: var(--dsw-alias-state-error-primary, #ec1313);
+}
+button[aria-label^="充值余额（谷）"]:has([data-dsh-panel-entry="${PANEL_ID}"]) > span:nth-child(2):not([id]) {
+  --dshab-sidebar-tone: var(--dsw-alias-state-success-primary, #22c55e);
+}
+@supports (color: color-mix(in srgb, red, blue)) {
+  button[aria-label^="充值余额（峰）"]:has([data-dsh-panel-entry="${PANEL_ID}"]) > span:nth-child(2):not([id]) {
+    --dshab-sidebar-tone: color-mix(in srgb, var(--dsw-alias-state-error-primary, #ec1313) 55%, var(--dsw-alias-label-primary, #0f1115));
+  }
+  button[aria-label^="充值余额（谷）"]:has([data-dsh-panel-entry="${PANEL_ID}"]) > span:nth-child(2):not([id]) {
+    --dshab-sidebar-tone: color-mix(in srgb, var(--dsw-alias-state-success-primary, #22c55e) 58%, var(--dsw-alias-label-primary, #0f1115));
+  }
+}
+@media (forced-colors: active) {
+  button[aria-label^="充值余额（峰）"]:has([data-dsh-panel-entry="${PANEL_ID}"]) > span:nth-child(2):not([id]),
+  button[aria-label^="充值余额（谷）"]:has([data-dsh-panel-entry="${PANEL_ID}"]) > span:nth-child(2):not([id]) {
+    background-image: none;
+    color: CanvasText !important;
+    -webkit-text-fill-color: CanvasText;
+  }
+}
+`
+
     function BalanceIcon() {
-      return h('svg', {
-        width: 20, height: 20, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
-        strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round',
-        'aria-hidden': 'true', focusable: 'false', 'data-dsh-panel-entry': PANEL_ID,
-      },
-      h('path', { d: 'M4 7.5A2.5 2.5 0 0 1 6.5 5h10A2.5 2.5 0 0 1 19 7.5V8h1.5A1.5 1.5 0 0 1 22 9.5v5a1.5 1.5 0 0 1-1.5 1.5H19v.5a2.5 2.5 0 0 1-2.5 2.5h-10A2.5 2.5 0 0 1 4 16.5v-9Z' }),
-      h('path', { d: 'M19 11h2.5v4H19a2 2 0 0 1 0-4Z' }),
-      h('circle', { cx: 20, cy: 13, r: 0.8, fill: 'currentColor', stroke: 'none' }),
-      h('path', { d: 'M8 9h6' }))
+      return h(React.Fragment, null,
+        h('style', { 'data-dsh-account-balance-sidebar-colors': 'true' }, SIDEBAR_TIER_CSS),
+        h('svg', {
+          width: 20, height: 20, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+          strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round',
+          'aria-hidden': 'true', focusable: 'false', 'data-dsh-panel-entry': PANEL_ID,
+        },
+        h('path', { d: 'M4 7.5A2.5 2.5 0 0 1 6.5 5h10A2.5 2.5 0 0 1 19 7.5V8h1.5A1.5 1.5 0 0 1 22 9.5v5a1.5 1.5 0 0 1-1.5 1.5H19v.5a2.5 2.5 0 0 1-2.5 2.5h-10A2.5 2.5 0 0 1 4 16.5v-9Z' }),
+        h('path', { d: 'M19 11h2.5v4H19a2 2 0 0 1 0-4Z' }),
+        h('circle', { cx: 20, cy: 13, r: 0.8, fill: 'currentColor', stroke: 'none' }),
+        h('path', { d: 'M8 9h6' })))
     }
 
     function apply(ctx) {
@@ -672,7 +743,7 @@ window.__ModuleLoader__.load({
         } else {
           body = h('div', { className: 'dshab-state', role: 'alert' },
             h('div', { className: 'dshab-stateMain dshab-stateTitle' }, t('balance.errorTitle')),
-            h('div', { className: 'dshab-stateHint' }, t('balance.errorHint')))
+            h('div', { className: 'dshab-stateHint' }, renderTierText(t('balance.errorHint'), 'error-hint')))
         }
 
         const tierBadge = snapshot.tier
@@ -681,9 +752,9 @@ window.__ModuleLoader__.load({
           : h('span', { className: 'dshab-badge dshab-badge--unknown', role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true' }, t('tier.unknown'))
 
         const tierNotes = [
-          h('p', { key: 'rule', className: 'dshab-rule' }, t('tier.rule')),
-          snapshot.tier ? null : h('p', { key: 'warning', className: 'dshab-warning', role: 'status' }, t('tier.unsupported', { year: snapshot.year })),
-          h('p', { key: 'coverage', className: 'dshab-coverage' }, t('tier.coverage', { minutes: snapshot.intervalMinutes })),
+          h('p', { key: 'rule', className: 'dshab-rule' }, renderTierText(t('tier.rule'), 'rule')),
+          snapshot.tier ? null : h('p', { key: 'warning', className: 'dshab-warning', role: 'status' }, renderTierText(t('tier.unsupported', { year: snapshot.year }), 'warning')),
+          h('p', { key: 'coverage', className: 'dshab-coverage' }, renderTierText(t('tier.coverage', { minutes: snapshot.intervalMinutes }), 'coverage')),
         ]
         const describedBy = 'dshab-schedule-hint' + (scheduleError ? ' dshab-schedule-error' : '')
 
@@ -692,7 +763,7 @@ window.__ModuleLoader__.load({
           h('div', { className: 'dshab-container' },
             h('span', { className: 'dshab-sr-only', role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true' }, snapshot.announcement),
             h('h1', { className: 'dshab-title' }, t('panel.title')),
-            h('p', { className: 'dshab-subtitle' }, t('panel.subtitle')),
+            h('p', { className: 'dshab-subtitle' }, renderTierText(t('panel.subtitle'), 'subtitle')),
             h('section', { className: 'dshab-card', 'aria-labelledby': 'dshab-balance-title', 'aria-busy': snapshot.refreshing ? 'true' : 'false' },
               h('div', { className: 'dshab-label', id: 'dshab-balance-title' }, t('balance.label')),
               body,
@@ -729,8 +800,8 @@ window.__ModuleLoader__.load({
                   h('span', { className: 'dshab-interval', 'aria-hidden': 'true' }, t('schedule.unit')),
                   h('button', { type: 'submit', className: 'dshab-button' }, t('schedule.save'))),
                 scheduleError ? h('p', { id: 'dshab-schedule-error', className: 'dshab-formError', role: 'alert' }, scheduleError) : null,
-                !scheduleError && scheduleFeedback ? h('p', { className: 'dshab-scheduleFeedback', role: 'status' }, scheduleFeedback) : null,
-                h('p', { className: 'dshab-scheduleHint', id: 'dshab-schedule-hint' }, t('schedule.hint'))))))
+                !scheduleError && scheduleFeedback ? h('p', { className: 'dshab-scheduleFeedback', role: 'status' }, renderTierText(scheduleFeedback, 'schedule-feedback')) : null,
+                h('p', { className: 'dshab-scheduleHint', id: 'dshab-schedule-hint' }, renderTierText(t('schedule.hint'), 'schedule-hint'))))))
       }
 
       const disposeMain = ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL_ID }, BalancePanel))
@@ -862,7 +933,7 @@ window.__ModuleLoader__.load({
       apply,
       __test: {
         HOLIDAYS, HOLIDAY_RANGES, computeTier, parseDecimal, formatDecimal, compactAmount, moneyAmount,
-        primaryWallet, cleanWallets, interpretBalanceResult, buildLabel, zh, en,
+        primaryWallet, cleanWallets, interpretBalanceResult, buildLabel, splitTierText, renderTierText, CSS, SIDEBAR_TIER_CSS, BalanceIcon, zh, en,
         REFRESH_STORAGE_KEY, DEFAULT_REFRESH_MINUTES, MIN_REFRESH_MINUTES, MAX_REFRESH_MINUTES,
         parseRefreshMinutes, readRefreshMinutes, writeRefreshMinutes,
       },

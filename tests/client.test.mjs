@@ -30,7 +30,8 @@ function loadClient() {
   const plugin = definition.factory(name => {
     assert.equal(name, 'react')
     return {
-      createElement() { return null },
+      Fragment: Symbol('Fragment'),
+      createElement(type, props, ...children) { return { type, props: props ?? {}, children } },
       useSyncExternalStore() { return undefined },
       useEffect() {},
     }
@@ -41,7 +42,8 @@ function loadClient() {
 const { plugin, sandbox } = loadClient()
 const {
   computeTier, parseDecimal, formatDecimal, compactAmount, moneyAmount,
-  primaryWallet, cleanWallets, interpretBalanceResult, buildLabel, zh, en,
+  primaryWallet, cleanWallets, interpretBalanceResult, buildLabel, splitTierText, renderTierText,
+  CSS, SIDEBAR_TIER_CSS, BalanceIcon, zh, en,
   REFRESH_STORAGE_KEY, DEFAULT_REFRESH_MINUTES, MIN_REFRESH_MINUTES, MAX_REFRESH_MINUTES,
   parseRefreshMinutes, readRefreshMinutes, writeRefreshMinutes,
 } = plugin.__test
@@ -60,6 +62,73 @@ test('sidebar label is the requested contiguous balance and tier', () => {
   assert.equal(buildLabel({ phase: 'error', tier: 'offpeak', amountText: null }, tzh), '充值余额（谷）—')
   assert.equal(buildLabel({ phase: 'unavailable', tier: null, amountText: null }, tzh), '充值余额 —')
   assert.equal(buildLabel({ phase: 'ready', tier: 'offpeak', amountText: '38' }, ten), 'Topped-up (Off-peak) 38')
+})
+
+test('tier copy marks 峰 red and 谷 green without changing the visible text', () => {
+  const copy = '余额与峰谷时段：峰时费率较高，谷时费率较低。'
+  const parts = Array.from(splitTierText(copy), part => ({ ...part }))
+  assert.equal(parts.map(part => part.text).join(''), copy)
+  assert.deepEqual(parts.filter(part => part.tone).map(part => [part.text, part.tone]), [
+    ['峰', 'peak'], ['谷', 'offpeak'], ['峰', 'peak'], ['谷', 'offpeak'],
+  ])
+  assert.deepEqual(
+    Array.from(splitTierText('Peak is not off-peak; speaking about a peak.'), part => ({ ...part }))
+      .filter(part => part.tone).map(part => [part.text, part.tone]),
+    [['Peak', 'peak'], ['off-peak', 'offpeak'], ['peak', 'peak']],
+  )
+  for (const dictionary of [zh, en]) {
+    for (const key of ['panel.subtitle', 'tier.rule', 'tier.coverage', 'schedule.hint']) {
+      const text = dictionary[key]
+      assert.equal(splitTierText(text).map(part => part.text).join(''), text, key)
+    }
+  }
+})
+
+test('tier copy is rendered as inert semantic spans and keeps surrounding ink', () => {
+  const original = '余额与峰谷时段：峰时红，谷时绿。'
+  const nodes = renderTierText(original, 'tone')
+  assert.equal(nodes.map(node => typeof node === 'string' ? node : node.children.join('')).join(''), original)
+  assert.deepEqual(Array.from(nodes).filter(node => typeof node === 'object').map(node => ({
+    tag: node.type, className: node.props.className, key: node.props.key, text: node.children.join(''),
+  })), [
+    { tag: 'span', className: 'dshab-tier--peak', key: 'tone-1', text: '峰' },
+    { tag: 'span', className: 'dshab-tier--offpeak', key: 'tone-2', text: '谷' },
+    { tag: 'span', className: 'dshab-tier--peak', key: 'tone-4', text: '峰' },
+    { tag: 'span', className: 'dshab-tier--offpeak', key: 'tone-6', text: '谷' },
+  ])
+})
+
+test('tier colors are semantic, adaptive to theme ink, and exposed in the sidebar label', () => {
+  const peakRule = CSS.match(/\.dshab-tier--peak, \.dshab-badge--peak\s*\{([^}]*)\}/)?.[1] ?? ''
+  const offpeakRule = CSS.match(/\.dshab-tier--offpeak, \.dshab-badge--offpeak\s*\{([^}]*)\}/)?.[1] ?? ''
+  assert.match(peakRule, /--dsw-alias-state-error-primary/)
+  assert.match(peakRule, /color-mix\(in srgb, var\(--dsw-alias-state-error-primary/)
+  assert.match(peakRule, /55%, var\(--dsw-alias-label-primary/)
+  assert.match(offpeakRule, /--dsw-alias-state-success-primary/)
+  assert.match(offpeakRule, /color-mix\(in srgb, var\(--dsw-alias-state-success-primary/)
+  assert.match(offpeakRule, /58%, var\(--dsw-alias-label-primary/)
+  assert.equal(CSS.includes('--dsw-alias-state-business-primary) ;'), false)
+  assert.ok(CSS.includes('.dshab-dot { width: 6px; height: 6px; flex: none; border-radius: 50%; background: currentColor; }'))
+  assert.equal(CSS.includes('.dshab-badge--offpeak .dshab-dot { background:'), false, 'the valley dot inherits the green tone instead of staying blue')
+
+  // The sidebar title is host-owned plain text. The injected rule colors only
+  // the sixth full-width CJK glyph and leaves accessible text untouched.
+  assert.ok(SIDEBAR_TIER_CSS.includes('button[aria-label^="充值余额（峰）"]:has([data-dsh-panel-entry="dsh-account-balance"]) > span:nth-child(2):not([id])'))
+  assert.ok(SIDEBAR_TIER_CSS.includes('button[aria-label^="充值余额（谷）"]:has([data-dsh-panel-entry="dsh-account-balance"]) > span:nth-child(2):not([id])'))
+  assert.match(SIDEBAR_TIER_CSS, /--dsw-alias-label-primary\) 5em, var\(--dshab-sidebar-tone\) 5em, var\(--dshab-sidebar-tone\) 6em/)
+  assert.match(SIDEBAR_TIER_CSS, /--dsw-alias-state-error-primary, #ec1313\) 55%, var\(--dsw-alias-label-primary/)
+  assert.match(SIDEBAR_TIER_CSS, /--dsw-alias-state-success-primary, #22c55e\) 58%, var\(--dsw-alias-label-primary/)
+  assert.match(SIDEBAR_TIER_CSS, /forced-colors: active[\s\S]*color: CanvasText/)
+
+  const icon = BalanceIcon()
+  assert.equal(typeof icon.type, 'symbol', 'icon returns a fragment carrying its scoped stylesheet')
+  assert.equal(icon.children.length, 2)
+  const [style, svg] = icon.children
+  assert.equal(style.type, 'style')
+  assert.equal(style.props['data-dsh-account-balance-sidebar-colors'], 'true')
+  assert.equal(style.children[0], SIDEBAR_TIER_CSS)
+  assert.equal(svg.type, 'svg')
+  assert.equal(svg.props['data-dsh-panel-entry'], 'dsh-account-balance')
 })
 
 test('amount formatting truncates rather than rounding a balance upward', () => {

@@ -3,7 +3,7 @@
 English · [简体中文](README.zh-CN.md)
 
 [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-0.2.0-green.svg)](package.json)
+[![Version](https://img.shields.io/badge/version-0.2.1-green.svg)](package.json)
 
 A small, dependency-free DeepSeek Harness Desktop plugin that puts your **topped-up account balance** and the current **Beijing peak / off-peak tier** directly below **技能中心 (Skills Center)** in the sidebar.
 
@@ -15,6 +15,7 @@ No page scraping, no separate API key, and no telemetry. The plugin reads the sa
 
 - **Official topped-up balance** — reads the primary CNY wallet through DSH's `account.getBalance(...)` service. Bonus / granted balances are never added to the number.
 - **Honest formatting** — at most two decimals, truncated (not rounded up). A positive balance below ¥0.01 is shown as `<¥0.01`, never as a misleading zero. Unavailable or stale values are never shown as `0`.
+- **Red peak, green valley** — every `峰` is red and every `谷` is green in the Chinese sidebar label and detail copy, including the tier badge and its dot. English detail copy highlights `Peak` in red and `off-peak` in green. The red and green adapt to DSH's light/dark ink and surface tokens, keep text contrast in mind, and never change the label text, icons, or selection behavior.
 - **Peak / off-peak estimate** — Beijing time (Asia/Shanghai), with official 2026–2027 Chinese statutory holidays built in. Outside the covered years the tier is reported as unknown instead of guessed.
 - **Configurable auto-refresh** — one timer refreshes both the balance and the tier every _n_ whole minutes. _n_ is configurable from **1 to 1440**, defaults to **1**, and is saved in this plugin's own `localStorage` key (`dsh-account-balance:refresh-minutes:v1`).
 - **Thoughtful states** — saving immediately refreshes once and restarts the countdown; invalid or unsaved input never changes the active interval; storage failures, signed-out state, malformed balances and timeouts are surfaced honestly.
@@ -63,7 +64,7 @@ There is no build step and nothing to install with npm to use the plugin.
 
 ## Use
 
-1. Find **充值余额（…）** directly below **技能中心** in the sidebar. The value in parentheses is the current tier: `峰` (peak) or `谷` (off-peak).
+1. Find **充值余额（…）** directly below **技能中心** in the sidebar. The value in parentheses is the current tier: `峰` (peak) is shown in red and `谷` (off-peak) in green.
 2. Click the row to open the balance page.
 3. **立即刷新 / Refresh now** forces one fetch immediately without changing the saved interval.
 4. Under **自动刷新 / Automatic refresh**, enter a whole number of minutes from `1` to `1440` and select **保存 / Save**. Saving refreshes the balance once, recomputes the tier, and restarts the timer at the new interval.
@@ -110,13 +111,14 @@ node --check client.js
 npm test
 ```
 
-The suite has 15 tests covering balance formatting and validation, official wallet selection, Beijing peak boundaries, weekends and statutory holidays, unknown-year fallback, refresh-interval validation and persistence, degraded storage, and timer/account-lifecycle behavior with a fake clock and fake React/DOM. The `--test-isolation=none` flag avoids child-process spawning in restricted environments.
+The suite has 18 tests covering balance formatting and validation, official wallet selection, Beijing peak boundaries, weekends and statutory holidays, unknown-year fallback, refresh-interval validation and persistence, degraded storage, timer/account-lifecycle behavior with a fake clock and fake React/DOM, and the color semantics/scope for peak and valley copy and the sidebar label. The `--test-isolation=none` flag avoids child-process spawning in restricted environments.
 
 Run the same two commands before opening a pull request. When changing the UI or refresh behavior, also test in a real DSH desktop window, including a save → wait for an automatic refresh → reopen the detail page. See [CONTRIBUTING.md](CONTRIBUTING.md) for the short checklist.
 
 ## Compatibility and limitations
 
 - Built against DSH `0.3.0-rc.5` on Windows. It relies on DSH's official account service plus client extension APIs (`slots`, `locale`, `account-ui/refresh`); later DSH releases may change those interfaces.
+- DSH exposes the sidebar label as host-owned plain text. The Chinese sidebar colors are applied without replacing that text or its accessible name, and DSH Forced Colors mode falls back to system text color. The English sidebar label remains host-default ink; the English detail copy is color-coded.
 - Only the original 2026–2027 holiday tables are embedded. Unknown years degrade gracefully rather than silently producing a wrong tier.
 - Tests and the current release were verified on Windows; macOS/Linux DSH builds were not tested.
 - An account whose official balance is negative is formatted conservatively by truncating toward zero at two decimals; normal positive top-up balances follow the official display/truncation behavior.
