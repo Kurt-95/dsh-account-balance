@@ -1,0 +1,53 @@
+{
+  "name": "dsh-account-balance",
+  "version": "0.2.0",
+  "description": "Show DeepSeek account balance and the current peak/off-peak tier below Skills Center.",
+  "license": "SEE LICENSE IN LICENSE",
+  "author": "Kurt-95",
+  "homepage": "https://github.com/Kurt-95/dsh-account-balance#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Kurt-95/dsh-account-balance.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Kurt-95/dsh-account-balance/issues"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh-plugin",
+    "account-balance",
+    "deepseek"
+  ],
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "icon.svg",
+    "README.md",
+    "README.zh-CN.md",
+    "LICENSE",
+    "locale"
+  ],
+  "scripts": {
+    "test": "node --test --test-isolation=none --test-force-exit tests/client.test.mjs"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-locale"
+      ]
+    }
+  }
+}
